@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Search, Archive, Scale, SlidersHorizontal, X, Loader2, Image as ImageIcon } from 'lucide-react';
+import { Plus, Search, Archive, Scale, SlidersHorizontal, X, Loader2, Image as ImageIcon, Camera } from 'lucide-react';
+import { CameraBarcodeScannerModal } from '../../components/CameraBarcodeScannerModal';
 import { supabase } from '../../lib/supabaseClient';
 import { formatGHS } from '../../lib/posCalculations';
 import { evaluateStockAlert } from '../../lib/inventoryMath';
@@ -33,6 +34,7 @@ export const OwnerProductsPage: React.FC = () => {
   const [productImageFile, setProductImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
 
   // New Category inline
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -512,12 +514,22 @@ export const OwnerProductsPage: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Barcode</label>
-                  <input
-                    type="text"
-                    value={barcode}
-                    onChange={(e) => setBarcode(e.target.value)}
-                    className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm font-mono"
-                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={barcode}
+                      onChange={(e) => setBarcode(e.target.value)}
+                      className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowBarcodeScanner(true)}
+                      className="md:hidden shrink-0 inline-flex items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3 py-2 text-[#E60000] hover:bg-red-50 cursor-pointer"
+                      aria-label="Scan barcode with camera"
+                    >
+                      <Camera className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">SKU</label>
@@ -656,6 +668,17 @@ export const OwnerProductsPage: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Camera Barcode Scanner (mobile) */}
+      {showBarcodeScanner && (
+        <CameraBarcodeScannerModal
+          onScanSuccess={(code) => {
+            setBarcode(code);
+            setShowBarcodeScanner(false);
+          }}
+          onClose={() => setShowBarcodeScanner(false)}
+        />
       )}
 
       {/* Smart Unit Conversions Modal */}
