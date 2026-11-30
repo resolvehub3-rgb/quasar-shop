@@ -66,28 +66,64 @@ export default function App() {
       return;
     }
 
-    const { data: sessionData } = await supabase.auth.getSession();
-    const user = sessionData.session?.user;
-    if (!user) {
-      setIsOwnerAuthenticated(false);
+    try {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr) {
+        // Transient session read failure; keep current auth state if possible.
+        setOwnerAuthChecked(true);
+        return;
+      }
+      const user = sessionData.session?.user;
+      if (!user) {
+        setIsOwnerAuthenticated(false);
+        setOwnerAuthChecked(true);
+        return;
+      }
+
+      // Retry profile fetch once to avoid false logouts on transient/network hiccups.
+      let ownerProfile: { id: string; full_name: string | null } | null = null;
+      let shopSettings: { shop_name: string | null; tagline: string | null } | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const [pRes, sRes] = await Promise.all([
+          supabase.from('owner_profiles').select('id, full_name').eq('id', user.id).maybeSingle(),
+          supabase.from('shop_settings').select('shop_name, tagline').limit(1).maybeSingle(),
+        ]);
+        ownerProfile = (pRes.data as any) ?? null;
+        shopSettings = (sRes.data as any) ?? null;
+        if (ownerProfile) break;
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 400));
+      }
+
+      if (ownerProfile) {
+        setIsOwnerAuthenticated(true);
+        setOwnerName(ownerProfile.full_name || 'Shop Owner');
+        if (shopSettings?.shop_name) setShopName(shopSettings.shop_name);
+        if (shopSettings?.tagline) setShopTagline(shopSettings.tagline);
+      } else {
+        // Only log out if the server confirms there is no owner profile for this user.
+        // Re-check via bootstrap status to avoid false negatives.
+        try {
+          const resp = await fetch('/api/owner/bootstrap/status');
+          if (resp.ok) {
+            const json = await resp.json();
+            if (json?.claimed) {
+              // Store exists but profile fetch failed; keep authenticated to avoid logout loop.
+              setIsOwnerAuthenticated(true);
+            } else {
+              setIsOwnerAuthenticated(false);
+            }
+          } else {
+            setIsOwnerAuthenticated(false);
+          }
+        } catch {
+          // Network error: do not force logout.
+        }
+      }
+    } catch {
+      // Network/unknown error: do not force logout on refresh.
+    } finally {
       setOwnerAuthChecked(true);
-      return;
     }
-
-    const [{ data: ownerProfile }, { data: shopSettings }] = await Promise.all([
-      supabase.from('owner_profiles').select('id, full_name').eq('id', user.id).maybeSingle(),
-      supabase.from('shop_settings').select('shop_name, tagline').limit(1).maybeSingle(),
-    ]);
-
-    if (ownerProfile) {
-      setIsOwnerAuthenticated(true);
-      setOwnerName(ownerProfile.full_name || 'Shop Owner');
-      if (shopSettings?.shop_name) setShopName(shopSettings.shop_name);
-      if (shopSettings?.tagline) setShopTagline(shopSettings.tagline);
-    } else {
-      setIsOwnerAuthenticated(false);
-    }
-    setOwnerAuthChecked(true);
   }, []);
 
   useEffect(() => {
