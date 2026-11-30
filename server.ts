@@ -331,14 +331,39 @@ function createApp() {
     const { data: userData, error: userErr } = await admin.auth.getUser(token);
     if (userErr || !userData.user) return res.status(401).json({ error: 'Invalid token' });
 
-    const { data: existingOwners } = await admin.from('owner_profiles').select('id').limit(1);
-    if (existingOwners && existingOwners.length > 0) {
-      const isSame = existingOwners[0].id === userData.user.id;
-      return res.status(isSame ? 200 : 403).json({
-        alreadyClaimed: true,
-        isOwner: isSame,
-        error: isSame ? undefined : 'Shop ownership has already been claimed by the authorized owner.',
-      });
+    const { data: existingOwners } = await admin.from('owner_profiles').select('id, full_name').limit(1);
+    const ownerClaimed = !!(existingOwners && existingOwners.length > 0);
+
+    if (ownerClaimed) {
+      const isSame = existingOwners![0].id === userData.user.id;
+      if (!isSame) {
+        return res.status(403).json({
+          alreadyClaimed: true,
+          isOwner: false,
+          error: 'Shop ownership has already been claimed by the authorized owner.',
+        });
+      }
+
+      // Same owner: make sure the store (shop_settings) exists; create it on
+      // first setup if it is missing, so "First Setup" can (re)launch the store.
+      const { data: existingShop } = await admin.from('shop_settings').select('id').limit(1);
+      if (!existingShop || existingShop.length === 0) {
+        const { fullName, shopName, phone } = req.body || {};
+        await admin.from('shop_settings').insert({
+          owner_user_id: userData.user.id,
+          shop_name: String(shopName || 'Provision Shop').trim(),
+          phone: phone ? String(phone).trim() : null,
+        });
+        const { data: existingSms } = await admin.from('sms_configurations').select('id').limit(1);
+        if (!existingSms || existingSms.length === 0) {
+          await admin.from('sms_configurations').insert({
+            owner_phone: phone ? String(phone).trim() : '',
+            scheduled_destination_phone: phone ? String(phone).trim() : '',
+          });
+        }
+      }
+
+      return res.status(200).json({ ok: true, isOwner: true, alreadyClaimed: true });
     }
 
     const { fullName, shopName, phone } = req.body || {};
@@ -366,11 +391,11 @@ function createApp() {
     return res.status(201).json({ ok: true, isOwner: true });
   });
 
-  // Public status used by the auth screen to hide first-run setup once claimed
+  // Public status used by the auth screen to hide first-run setup once the store is created
   app.get('/api/owner/bootstrap/status', async (_req: Request, res: Response) => {
     const admin = getAdminClient();
     if (!admin) return res.status(503).json({ error: 'Supabase server credentials are not configured.' });
-    const { data } = await admin.from('owner_profiles').select('id').limit(1);
+    const { data } = await admin.from('shop_settings').select('id').limit(1);
     return res.json({ claimed: (data || []).length > 0 });
   });
 

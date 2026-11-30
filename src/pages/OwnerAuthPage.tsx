@@ -34,9 +34,10 @@ export const OwnerAuthPage: React.FC<OwnerAuthPageProps> = ({ onOwnerAuthenticat
         const resp = await fetch('/api/owner/bootstrap/status');
         if (!resp.ok) return;
         const json = await resp.json();
-        if (!cancelled && json?.claimed) {
-          setShopClaimed(true);
-          setMode('signin');
+        if (!cancelled) {
+          const claimed = Boolean(json?.claimed);
+          setShopClaimed(claimed);
+          if (claimed) setMode('signin');
         }
       } catch {
         // Ignore; default to showing setup option.
