@@ -95,6 +95,7 @@ export interface PrintReceiptPayload {
   total: number;
   payments: Array<{ method: string; network?: string; amount: number }>;
   changeGiven: number;
+  reprint?: boolean;
 }
 
 export async function printReceipt(

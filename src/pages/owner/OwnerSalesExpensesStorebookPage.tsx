@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Printer, Eye, FileSpreadsheet, FileText, X, Ban } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { formatGHS } from '../../lib/posCalculations';
+import { loadBridgeConfig, printReceipt } from '../../lib/hardwareBridge';
+import { printOperationId } from '../../lib/drawerPolicy';
 import { exportStorebookToExcel, exportStorebookToPdf } from '../../lib/exportUtils';
 import type { ExpenseRecord, Product, ReceiptSnapshot, SaleRecord, ShopSettings, StockMovementRecord } from '../../types/database';
 import { ReceiptModal } from '../../components/ReceiptModal';
@@ -35,23 +37,43 @@ export const OwnerSalesHistoryPage: React.FC = () => {
     loadSales();
   }, [loadSales]);
 
-  const handleOpenReprint = (sale: any) => {
+  const handleReprint = async (sale: any) => {
     const rcp = Array.isArray(sale.receipts) ? sale.receipts[0] : sale.receipts;
-    if (rcp?.snapshot_json) {
-      setReprintData({ receiptId: rcp.id, snapshot: rcp.snapshot_json });
+    const r = rcp?.snapshot_json as any;
+    if (!r) return;
+    const cfg = loadBridgeConfig();
+    if (cfg) {
+      await printReceipt(cfg, {
+        shopName: shop?.shop_name || 'Provision Shop',
+        shopPhone: shop?.phone,
+        shopAddress: shop?.address,
+        receiptHeader: shop?.receipt_header,
+        receiptFooter: shop?.receipt_footer,
+        receiptNumber: r.receipt_number,
+        clientTxRef: r.client_tx_ref,
+        date: r.date,
+        cashierName: r.cashier_name,
+        paperWidth: shop?.thermal_paper_width || '80mm',
+        items: r.items,
+        subtotal: r.subtotal,
+        discount: r.discount,
+        total: r.total,
+        payments: r.payments,
+        changeGiven: r.change_given,
+        reprint: true,
+      }, printOperationId(r.client_tx_ref || r.receipt_number));
     }
-  };
-
-  const logReprint = async () => {
-    if (!supabase || !reprintData) return;
-    const { data: sess } = await supabase.auth.getSession();
-    await supabase
-      .from('receipts')
-      .update({
-        last_reprinted_at: new Date().toISOString(),
-        last_reprinted_by: sess.session?.user?.id || null,
-      })
-      .eq('id', reprintData.receiptId);
+    if (supabase && rcp?.id) {
+      const { data: sess } = await supabase.auth.getSession();
+      await supabase
+        .from('receipts')
+        .update({
+          last_reprinted_at: new Date().toISOString(),
+          last_reprinted_by: sess.session?.user?.id || null,
+          reprint_count: (rcp.reprint_count || 0) + 1,
+        })
+        .eq('id', rcp.id);
+    }
   };
 
   return (
@@ -98,7 +120,7 @@ export const OwnerSalesHistoryPage: React.FC = () => {
                       {s.receipts && (
                         <button
                           type="button"
-                          onClick={() => handleOpenReprint(s)}
+                          onClick={() => handleReprint(s)}
                           className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] px-2.5 py-1 text-[11px] font-semibold hover:bg-[#F3F4F6] cursor-pointer"
                         >
                           <Printer className="h-3 w-3 text-[#E60000]" /> Reprint
@@ -113,15 +135,7 @@ export const OwnerSalesHistoryPage: React.FC = () => {
         )}
       </div>
 
-      {reprintData && (
-        <ReceiptModal
-          receipt={reprintData.snapshot}
-          shop={shop}
-          mode="owner_reprint"
-          onClose={() => setReprintData(null)}
-          onReprintLogged={logReprint}
-        />
-      )}
+      {/* Receipts now print directly via the hardware bridge; no modal. */}
     </div>
   );
 };

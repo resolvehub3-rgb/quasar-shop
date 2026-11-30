@@ -26,6 +26,7 @@ export interface ReceiptPayload {
   total: number;
   payments?: Array<{ method: string; network?: string; amount: number }>;
   changeGiven?: number;
+  reprint?: boolean;
 }
 
 export function buildReceipt(payload: ReceiptPayload): Buffer {
@@ -39,6 +40,10 @@ export function buildReceipt(payload: ReceiptPayload): Buffer {
   push(escposBold(true));
   push(escposText('QUSAR VENTURES'));
   push(escposNewline());
+  if (payload.reprint) {
+    push(escposText('** REPRINT **'));
+    push(escposNewline());
+  }
   push(escposText(payload.shopName || 'Shop'));
   push(escposNewline());
   push(escposBold(false));
@@ -99,7 +104,7 @@ export function buildReceipt(payload: ReceiptPayload): Buffer {
 
   push(escposAlign(1));
   if (payload.receiptFooter) { push(escposText(payload.receiptFooter)); push(escposNewline()); }
-  push(escposText('Thank you!'));
+  push(escposText('THANK YOU FOR SHOPPING WITH QUSAR VENTURES'));
   push(escposNewline());
   push(escposNewline());
   push(escposCut());

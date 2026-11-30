@@ -114,6 +114,15 @@ export function createServer(deps: ApiDeps): http.Server {
       // Health (no auth)
       if (req.method === 'GET' && pathname === '/health') {
         const printers = await enumeratePrinters();
+        // Auto-select ZKP8008 if no printer is configured yet.
+        if (!cfg.printerName && !cfg.printerDevicePath && !cfg.simulate) {
+          const zk = printers.find((p) => /ZKP8008/i.test(p.name));
+          if (zk) {
+            cfg.printerName = zk.name;
+            deps.save(cfg);
+            log.info('Auto-selected printer', { printerName: zk.name });
+          }
+        }
         const selected = cfg.printerName ? printers.find((p) => p.name === cfg.printerName) : undefined;
         const printerConfigured = Boolean(cfg.printerName || cfg.printerDevicePath || cfg.simulate);
         const printerConnected = cfg.simulate ? true : (selected ? isPrinterOnline(selected) : false);

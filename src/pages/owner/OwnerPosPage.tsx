@@ -5,6 +5,8 @@ import type { Product, ReceiptSnapshot, ShopSettings } from '../../types/databas
 import { calculateCartTotals, calculateCashChange, formatGHS } from '../../lib/posCalculations';
 import { computeBaseQuantity, computeUnitPrice } from '../../lib/inventoryMath';
 import { ReceiptModal } from '../../components/ReceiptModal';
+import { loadBridgeConfig, printReceipt } from '../../lib/hardwareBridge';
+import { printOperationId } from '../../lib/drawerPolicy';
 import { CameraBarcodeScannerModal } from '../../components/CameraBarcodeScannerModal';
 
 interface OwnerCartItem {
@@ -200,13 +202,35 @@ export const OwnerPosPage: React.FC = () => {
           .select('snapshot_json')
           .eq('sale_id', saleRes.sale_id)
           .maybeSingle();
-        if (rcp?.snapshot_json) setCompletedReceipt(rcp.snapshot_json as ReceiptSnapshot);
+        const r = rcp?.snapshot_json as any;
         setCart([]);
         setDiscountInput('0');
         setCashTendered('');
 
         setPaymentMode('cash');
         await loadProducts();
+
+        const cfg = loadBridgeConfig();
+        if (cfg && r) {
+          await printReceipt(cfg, {
+            shopName: shopSettings?.shop_name || 'Provision Shop',
+            shopPhone: shopSettings?.phone,
+            shopAddress: shopSettings?.address,
+            receiptHeader: shopSettings?.receipt_header,
+            receiptFooter: shopSettings?.receipt_footer,
+            receiptNumber: r.receipt_number,
+            clientTxRef: r.client_tx_ref,
+            date: r.date,
+            cashierName: r.cashier_name,
+            paperWidth: shopSettings?.thermal_paper_width || '80mm',
+            items: r.items,
+            subtotal: r.subtotal,
+            discount: r.discount,
+            total: r.total,
+            payments: r.payments,
+            changeGiven: r.change_given,
+          }, printOperationId(r.client_tx_ref || clientTxRef));
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Checkout failed');
@@ -479,14 +503,7 @@ export const OwnerPosPage: React.FC = () => {
       {showScanner && (
         <CameraBarcodeScannerModal onScanSuccess={handleBarcodeSubmit} onClose={() => setShowScanner(false)} />
       )}
-      {completedReceipt && (
-        <ReceiptModal
-          receipt={completedReceipt}
-          shop={shopSettings}
-          mode="cashier_post_sale"
-          onClose={() => setCompletedReceipt(null)}
-        />
-      )}
+      {/* Receipt now prints automatically via the hardware bridge; no modal. */}
     </div>
   );
 };
