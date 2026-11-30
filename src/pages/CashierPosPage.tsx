@@ -1749,15 +1749,8 @@ export const CashierPosPage: React.FC<CashierPosPageProps> = ({ session, onSessi
         />
       )}
 
-      {/* Post-Sale Digital Receipt */}
-      {completedReceipt && (
-        <ReceiptModal
-          receipt={completedReceipt}
-          shop={shopSettings}
-          mode="cashier_post_sale"
-          onClose={() => setCompletedReceipt(null)}
-        />
-      )}
+      {/* Receipt now prints automatically via the hardware bridge; no modal. */}
+      {completedReceipt && null}
 
       {/* Drawer Reminder */}
       {drawerReminder && (
