@@ -347,11 +347,16 @@ function createApp() {
       // Same owner: make sure the store (shop_settings) exists; create it on
       // first setup if it is missing, so "First Setup" can (re)launch the store.
       const { data: existingShop } = await admin.from('shop_settings').select('id').limit(1);
-      if (!existingShop || existingShop.length === 0) {
-        const { fullName, shopName, phone } = req.body || {};
+      const storeJustCreated = !existingShop || existingShop.length === 0;
+      if (storeJustCreated) {
+        const body = req.body || {};
+        const meta = (userData.user.user_metadata || {}) as Record<string, any>;
+        const shopName = body.shopName || meta.shop_name;
+        const phone = body.phone || meta.phone;
+        const resolvedShopName = String(shopName || 'Provision Shop').trim();
         await admin.from('shop_settings').insert({
           owner_user_id: userData.user.id,
-          shop_name: String(shopName || 'Provision Shop').trim(),
+          shop_name: resolvedShopName,
           phone: phone ? String(phone).trim() : null,
         });
         const { data: existingSms } = await admin.from('sms_configurations').select('id').limit(1);
@@ -361,13 +366,33 @@ function createApp() {
             scheduled_destination_phone: phone ? String(phone).trim() : '',
           });
         }
+
+        // Send welcome SMS to the owner's telephone number provided during first setup.
+        const welcomePhone = phone ? String(phone).trim() : '';
+        if (welcomePhone) {
+          try {
+            await dispatchSasuSyncSms(admin, {
+              eventType: 'manual_test',
+              recipientPhone: welcomePhone,
+              messageBody: `Welcome to Quasar Shop! Your store "${resolvedShopName}" has been set up successfully. You can now manage inventory, sales, cashiers and reports from your owner console.`,
+              relatedEntityType: 'shop_settings',
+            });
+          } catch {
+            // SMS failure must not block store creation.
+          }
+        }
       }
 
       return res.status(200).json({ ok: true, isOwner: true, alreadyClaimed: true });
     }
 
-    const { fullName, shopName, phone } = req.body || {};
-    const ownerName = String(fullName || userData.user.user_metadata?.full_name || userData.user.email || 'Shop Owner').trim();
+    const body = req.body || {};
+    const meta = (userData.user.user_metadata || {}) as Record<string, any>;
+    const fullName = body.fullName || meta.full_name;
+    const shopName = body.shopName || meta.shop_name;
+    const phone = body.phone || meta.phone;
+    const ownerName = String(fullName || userData.user.email || 'Shop Owner').trim();
+    const resolvedShopName = String(shopName || 'Provision Shop').trim();
 
     const { error: ownerErr } = await admin.from('owner_profiles').insert({
       id: userData.user.id,
@@ -379,7 +404,7 @@ function createApp() {
 
     await admin.from('shop_settings').insert({
       owner_user_id: userData.user.id,
-      shop_name: String(shopName || 'Provision Shop').trim(),
+      shop_name: resolvedShopName,
       phone: phone ? String(phone).trim() : null,
     });
 
@@ -387,6 +412,21 @@ function createApp() {
       owner_phone: phone ? String(phone).trim() : '',
       scheduled_destination_phone: phone ? String(phone).trim() : '',
     });
+
+    // Send welcome SMS to the owner's telephone number provided during first setup.
+    const welcomePhone = phone ? String(phone).trim() : '';
+    if (welcomePhone) {
+      try {
+        await dispatchSasuSyncSms(admin, {
+          eventType: 'manual_test',
+          recipientPhone: welcomePhone,
+          messageBody: `Welcome to Quasar Shop! Your store "${resolvedShopName}" has been set up successfully. You can now manage inventory, sales, cashiers and reports from your owner console.`,
+          relatedEntityType: 'shop_settings',
+        });
+      } catch {
+        // SMS failure must not block store creation.
+      }
+    }
 
     return res.status(201).json({ ok: true, isOwner: true });
   });

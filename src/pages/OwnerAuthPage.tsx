@@ -94,7 +94,7 @@ export const OwnerAuthPage: React.FC<OwnerAuthPageProps> = ({ onOwnerAuthenticat
         const { data, error: signUpErr } = await supabase.auth.signUp({
           email,
           password,
-          options: { data: { full_name: fullName.trim() } },
+          options: { data: { full_name: fullName.trim(), phone: phone.trim(), shop_name: shopName.trim() } },
         });
         if (signUpErr) throw signUpErr;
 
