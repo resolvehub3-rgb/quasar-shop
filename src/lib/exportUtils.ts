@@ -57,19 +57,27 @@ export function exportStorebookToPdf(
 }
 
 export function exportReceiptToPdf(receipt: ReceiptSnapshot, shop?: ShopSettings | null) {
-  const doc = new jsPDF({ unit: 'mm', format: [80, 180] });
+  const doc = new jsPDF({ unit: 'mm', format: [80, 200] });
   let y = 10;
   doc.setFontSize(12);
-  doc.text(shop?.shop_name || 'Provision Shop', 40, y, { align: 'center' });
-  y += 5;
+  const shopName = shop?.shop_name || 'Provision Shop';
+  const shopNameLines = doc.splitTextToSize(shopName, 72);
+  doc.text(shopNameLines, 40, y, { align: 'center' });
+  y += shopNameLines.length * 5;
   doc.setFontSize(8);
   if (shop?.address) {
-    doc.text(shop.address, 40, y, { align: 'center' });
-    y += 4;
+    const addressLines = doc.splitTextToSize(shop.address, 72);
+    doc.text(addressLines, 40, y, { align: 'center' });
+    y += addressLines.length * 3.5;
   }
   if (shop?.phone) {
     doc.text(`Tel: ${shop.phone}`, 40, y, { align: 'center' });
     y += 4;
+  }
+  if (shop?.receipt_header) {
+    const headerLines = doc.splitTextToSize(shop.receipt_header, 72);
+    doc.text(headerLines, 40, y, { align: 'center' });
+    y += headerLines.length * 3.5;
   }
   y += 2;
   doc.text(`Receipt: ${receipt.receipt_number}`, 5, y);
@@ -88,7 +96,12 @@ export function exportReceiptToPdf(receipt: ReceiptSnapshot, shop?: ShopSettings
       String(item.quantity),
       formatGHS(item.line_total),
     ]),
-    styles: { fontSize: 7, cellPadding: 1.5 },
+    styles: { fontSize: 7, cellPadding: 1.5, overflow: 'linebreak', cellWidth: 'wrap' },
+    columnStyles: {
+      0: { cellWidth: 'auto' },
+      1: { cellWidth: 15 },
+      2: { cellWidth: 22 },
+    },
     headStyles: { fillColor: [31, 41, 55] },
   });
 
@@ -101,7 +114,25 @@ export function exportReceiptToPdf(receipt: ReceiptSnapshot, shop?: ShopSettings
   doc.setFontSize(10);
   doc.text(`TOTAL: ${formatGHS(receipt.total)}`, 75, finalY + 9, { align: 'right' });
   doc.setFontSize(8);
-  doc.text(`Change: ${formatGHS(receipt.change_given)}`, 75, finalY + 14, { align: 'right' });
+  if (receipt.change_given > 0) {
+    doc.text(`Change: ${formatGHS(receipt.change_given)}`, 75, finalY + 14, { align: 'right' });
+  }
+
+  let payY = finalY + (receipt.change_given > 0 ? 19 : 14);
+  receipt.payments.forEach((p) => {
+    doc.setFontSize(8);
+    const methodLabel = `${p.method}${p.network ? ` (${p.network})` : ''}`;
+    doc.text(methodLabel, 5, payY);
+    doc.text(formatGHS(p.amount), 75, payY, { align: 'right' });
+    payY += 4;
+  });
+
+  if (shop?.receipt_footer) {
+    payY += 2;
+    const footerLines = doc.splitTextToSize(shop.receipt_footer, 72);
+    doc.setFontSize(7);
+    doc.text(footerLines, 40, payY, { align: 'center' });
+  }
 
   doc.save(`${receipt.receipt_number}.pdf`);
 }

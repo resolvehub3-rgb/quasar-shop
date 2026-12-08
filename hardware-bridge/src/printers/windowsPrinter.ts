@@ -78,14 +78,24 @@ if (-not [RawPrinter]::StartDocPrinter($h, 1, $di)) { [RawPrinter]::ClosePrinter
 if (-not [RawPrinter]::StartPagePrinter($h)) { [RawPrinter]::EndDocPrinter($h); [RawPrinter]::ClosePrinter($h); throw "StartPagePrinter failed" }
 $ptr = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($bytes.Length)
 [System.Runtime.InteropServices.Marshal]::Copy($bytes, 0, $ptr, $bytes.Length)
-$written = 0
-$ok = [RawPrinter]::WritePrinter($h, $ptr, $bytes.Length, [ref]$written)
-[System.Runtime.InteropServices.Marshal]::FreeHGlobal($ptr)
-[RawPrinter]::EndPagePrinter($h) | Out-Null
-[RawPrinter]::EndDocPrinter($h) | Out-Null
-[RawPrinter]::ClosePrinter($h) | Out-Null
-if (-not $ok) { throw "WritePrinter failed" }
-Write-Output "OK:$written"
+$offset = 0
+try {
+  while ($offset -lt $bytes.Length) {
+    $written = 0
+    $remaining = $bytes.Length - $offset
+    $current = [System.IntPtr]::Add($ptr, $offset)
+    $ok = [RawPrinter]::WritePrinter($h, $current, $remaining, [ref]$written)
+    if (-not $ok) { throw "WritePrinter failed" }
+    if ($written -le 0) { throw "WritePrinter did not accept the remaining data" }
+    $offset += $written
+  }
+} finally {
+  [System.Runtime.InteropServices.Marshal]::FreeHGlobal($ptr)
+  [RawPrinter]::EndPagePrinter($h) | Out-Null
+  [RawPrinter]::EndDocPrinter($h) | Out-Null
+  [RawPrinter]::ClosePrinter($h) | Out-Null
+}
+Write-Output "OK:$offset"
 `;
 
 export async function rawPrintToWindowsPrinter(printerName: string, data: Buffer): Promise<{ ok: boolean; error?: string; bytesWritten?: number }> {

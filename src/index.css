@@ -57,6 +57,11 @@
 }
 
 /* Thermal receipt print styles (58mm and 80mm support) */
+@page {
+  size: auto;
+  margin: 0;
+}
+
 @media print {
   body * {
     visibility: hidden;
@@ -66,23 +71,45 @@
     visibility: visible;
   }
   .printable-receipt {
-    position: absolute;
-    left: 0;
-    top: 0;
-    margin: 0;
+    position: static;
+    margin: 0 auto;
     padding: 4mm;
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
     border: none !important;
+    box-sizing: border-box;
+    max-width: 100% !important;
+    width: 100% !important;
+    overflow: visible !important;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
   }
   .printable-receipt.paper-58mm {
-    width: 58mm;
+    max-width: 58mm !important;
+    width: 58mm !important;
     font-size: 11px;
   }
   .printable-receipt.paper-80mm {
-    width: 80mm;
+    max-width: 80mm !important;
+    width: 80mm !important;
     font-size: 12px;
+  }
+  .printable-receipt * {
+    overflow: visible !important;
+    max-width: 100% !important;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    white-space: normal !important;
+  }
+  .printable-receipt table {
+    table-layout: fixed;
+    width: 100%;
+  }
+  .printable-receipt td,
+  .printable-receipt th {
+    word-wrap: break-word;
+    overflow-wrap: break-word;
   }
   .no-print {
     display: none !important;

@@ -69,15 +69,17 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               <img
                 src="/branding/qusar-ventures-logo.png"
                 alt="QUSAR VENTURES"
-                className="mx-auto mb-2 h-10 w-auto object-contain"
+                className="mx-auto mb-2 h-10 w-auto object-contain max-w-full"
               />
-              <p className="text-sm font-bold uppercase tracking-wide">
+              <p className="text-sm font-bold uppercase tracking-wide break-words">
                 {shop?.shop_name || 'Provision Shop'}
               </p>
-              {shop?.address && <p className="text-[11px] text-[#6B7280] mt-0.5">{shop.address}</p>}
+              {shop?.address && (
+                <p className="text-[11px] text-[#6B7280] mt-0.5 break-words">{shop.address}</p>
+              )}
               {shop?.phone && <p className="text-[11px] text-[#6B7280]">Tel: {shop.phone}</p>}
               {shop?.receipt_header && (
-                <p className="text-[11px] text-[#4B5563] mt-1">{shop.receipt_header}</p>
+                <p className="text-[11px] text-[#4B5563] mt-1 break-words">{shop.receipt_header}</p>
               )}
             </div>
 
@@ -86,9 +88,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <span className="text-[#6B7280]">Receipt #</span>
                 <span className="font-mono font-semibold tabular-nums">{receipt.receipt_number}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#6B7280]">Ref</span>
-                <span className="font-mono tabular-nums truncate max-w-[160px]">{receipt.client_tx_ref}</span>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#6B7280] shrink-0">Ref</span>
+                <span className="font-mono tabular-nums text-right break-all">{receipt.client_tx_ref}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#6B7280]">Date</span>
@@ -100,20 +102,20 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               </div>
             </div>
 
-            <table className="w-full my-2.5 text-[11px]">
+            <table className="w-full my-2.5 text-[11px] table-fixed">
               <thead>
                 <tr className="border-b border-[#E5E7EB] text-[#6B7280]">
-                  <th className="text-left py-1 font-medium">Item</th>
-                  <th className="text-right py-1 font-medium">Qty</th>
-                  <th className="text-right py-1 font-medium">Total</th>
+                  <th className="text-left py-1 font-medium w-auto">Item</th>
+                  <th className="text-right py-1 font-medium w-[40px] shrink-0">Qty</th>
+                  <th className="text-right py-1 font-medium w-[70px] shrink-0">Total</th>
                 </tr>
               </thead>
               <tbody>
                 {receipt.items.map((item, idx) => (
                   <tr key={idx} className="border-b border-[#F3F4F6]">
                     <td className="py-1.5 pr-2">
-                      <div className="font-medium text-[#1F2937]">{item.product_name}</div>
-                      <div className="text-[10px] text-[#6B7280] tabular-nums">
+                      <div className="font-medium text-[#1F2937] break-words">{item.product_name}</div>
+                      <div className="text-[10px] text-[#6B7280] tabular-nums break-words">
                         {formatGHS(item.unit_price)} / {item.unit_name}
                       </div>
                     </td>
@@ -127,17 +129,17 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             </table>
 
             <div className="border-t border-dashed border-[#D1D5DB] pt-2.5 space-y-1 text-[11px]">
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-[#6B7280]">Subtotal</span>
                 <span className="tabular-nums">{formatGHS(receipt.subtotal)}</span>
               </div>
               {receipt.discount > 0 && (
-                <div className="flex justify-between text-[#E60000]">
+                <div className="flex justify-between text-[#E60000] gap-2">
                   <span>Discount</span>
                   <span className="tabular-nums">-{formatGHS(receipt.discount)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-sm font-bold text-[#1F2937] pt-1 border-t border-[#E5E7EB]">
+              <div className="flex justify-between text-sm font-bold text-[#1F2937] pt-1 border-t border-[#E5E7EB] gap-2">
                 <span>Total</span>
                 <span className="tabular-nums">{formatGHS(receipt.total)}</span>
               </div>
@@ -145,15 +147,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
             <div className="mt-2.5 border-t border-dashed border-[#D1D5DB] pt-2 space-y-1 text-[11px]">
               {receipt.payments.map((p, idx) => (
-                <div key={idx} className="flex justify-between">
-                  <span className="text-[#6B7280] uppercase">
+                <div key={idx} className="flex justify-between gap-2">
+                  <span className="text-[#6B7280] uppercase break-words">
                     {p.method} {p.network ? `(${p.network})` : ''}
                   </span>
-                  <span className="tabular-nums font-medium">{formatGHS(p.amount)}</span>
+                  <span className="tabular-nums font-medium shrink-0">{formatGHS(p.amount)}</span>
                 </div>
               ))}
               {receipt.change_given > 0 && (
-                <div className="flex justify-between font-semibold">
+                <div className="flex justify-between font-semibold gap-2">
                   <span>Change Given</span>
                   <span className="tabular-nums">{formatGHS(receipt.change_given)}</span>
                 </div>
@@ -161,7 +163,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             </div>
 
             {shop?.receipt_footer && (
-              <p className="mt-3 pt-2 border-t border-dashed border-[#D1D5DB] text-center text-[10px] text-[#6B7280]">
+              <p className="mt-3 pt-2 border-t border-dashed border-[#D1D5DB] text-center text-[10px] text-[#6B7280] break-words">
                 {shop.receipt_footer}
               </p>
             )}
