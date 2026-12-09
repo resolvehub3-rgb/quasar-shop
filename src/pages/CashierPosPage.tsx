@@ -890,7 +890,6 @@ export const CashierPosPage: React.FC<CashierPosPageProps> = ({ session, onSessi
             {[
               { id: 'pos', label: 'New Sale', icon: ShoppingBag },
               { id: 'history', label: 'Shift Sales', icon: ReceiptText },
-              { id: 'refund', label: 'Refund Request', icon: RotateCcw },
               { id: 'offline', label: `Sync Queue (${offlineQueue.length})`, icon: CloudUpload },
             ].map(({ id, label, icon: Icon }) => (
               <button

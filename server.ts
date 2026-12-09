@@ -9,11 +9,18 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import QRCode from 'qrcode';
 
 const PORT = 3000;
-const SESSION_SECRET = process.env.CASHIER_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY || '';
+
+// Use a stable secret. If CASHIER_SESSION_SECRET is empty/missing, derive a
+// deterministic fallback from Supabase credentials so it survives restarts.
+// NEVER use crypto.randomBytes here — that changes on every restart and
+// invalidates all existing cashier PIN fingerprints.
+const SESSION_SECRET =
+  (process.env.CASHIER_SESSION_SECRET || '').trim() ||
+  crypto.createHash('sha256').update(SUPABASE_SERVICE_ROLE_KEY || 'qusarshop-fallback').digest('hex');
 
 function getAdminClient(): SupabaseClient | null {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null;
@@ -620,11 +627,32 @@ function createApp() {
     }
 
     const fp = computeCodeFingerprint(pin);
-    const { data: cashier } = await admin
+    let { data: cashier } = await admin
       .from('cashiers')
       .select('id, full_name, phone, access_code_hash, code_salt, status, failed_attempts, locked_until')
       .eq('code_fingerprint', fp)
       .maybeSingle();
+
+    // Fallback: if fingerprint lookup fails (e.g. server was restarted with a
+    // different SESSION_SECRET before the fix), scan all active cashiers and
+    // verify the PIN directly. On match, repair the fingerprint so future
+    // lookups use the fast path.
+    if (!cashier) {
+      const { data: allCashiers } = await admin
+        .from('cashiers')
+        .select('id, full_name, phone, access_code_hash, code_salt, status, failed_attempts, locked_until')
+        .eq('status', 'active');
+      if (allCashiers) {
+        for (const c of allCashiers) {
+          if (c.access_code_hash && c.code_salt && verifyPin(pin, c.code_salt, c.access_code_hash)) {
+            cashier = c;
+            // Repair fingerprint for fast lookup next time
+            await admin.from('cashiers').update({ code_fingerprint: fp }).eq('id', c.id);
+            break;
+          }
+        }
+      }
+    }
 
     if (!cashier) {
       return res.status(401).json({ error: 'Invalid 6-digit access code.' });
