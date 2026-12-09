@@ -9,6 +9,70 @@ export function escposDrawerKick(): Buffer {
   return Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]);
 }
 
+/** GS ! n — set character size. 0x00 = normal (Font A, 12x24). 0x11 = double width+height. */
+export function escposCharSize(widthMultiplier: number, heightMultiplier: number): Buffer {
+  // nibble packing: high nibble = width (0-7), low nibble = height (0-7)
+  const w = Math.min(7, Math.max(0, widthMultiplier)) << 4;
+  const h = Math.min(7, Math.max(0, heightMultiplier)) & 0x0f;
+  return Buffer.from([0x1d, 0x21, w | h]);
+}
+
+/** ESC 2 — set default line spacing (24 dots for Font A) */
+export function escposLineSpacingDefault(): Buffer { return Buffer.from([0x1b, 0x32]); }
+
+/** ESC 3 n — set custom line spacing to n dots */
+export function escposLineSpacing(n: number): Buffer { return Buffer.from([0x1b, 0x33, n]); }
+
+/**
+ * Wrap text to fit within `maxWidth` characters.
+ * Handles long words by breaking them mid-word.
+ */
+function wrapText(text: string, maxWidth: number): string[] {
+  if (!text) return [''];
+  const words = String(text).split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (current.length === 0) {
+      if (word.length <= maxWidth) {
+        current = word;
+      } else {
+        // Break long word across lines
+        for (let i = 0; i < word.length; i += maxWidth) {
+          lines.push(word.slice(i, i + maxWidth));
+        }
+        current = lines.pop() || '';
+      }
+    } else if (current.length + 1 + word.length <= maxWidth) {
+      current += ' ' + word;
+    } else {
+      lines.push(current);
+      if (word.length <= maxWidth) {
+        current = word;
+      } else {
+        for (let i = 0; i < word.length; i += maxWidth) {
+          lines.push(word.slice(i, i + maxWidth));
+        }
+        current = lines.pop() || '';
+      }
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [''];
+}
+
+/**
+ * Push a text line with automatic word wrapping.
+ * Left-aligned by default (caller sets alignment before).
+ */
+function pushWrapped(chunks: Buffer[], text: string, maxWidth: number): void {
+  const lines = wrapText(text, maxWidth);
+  for (const l of lines) {
+    chunks.push(escposText(l));
+    chunks.push(escposNewline());
+  }
+}
+
 export interface ReceiptPayload {
   shopName?: string;
   shopPhone?: string | null;
@@ -30,82 +94,97 @@ export interface ReceiptPayload {
 }
 
 export function buildReceipt(payload: ReceiptPayload): Buffer {
-  const width = payload.paperWidth === '58mm' ? 32 : 48;
+  const is58 = payload.paperWidth === '58mm';
+  // 80mm paper: 48 chars/line (Font A, standard size)
+  // 58mm paper: 32 chars/line (Font A, standard size)
+  const width = is58 ? 32 : 48;
   const line = (ch: string) => ch.repeat(width);
   const chunks: Buffer[] = [];
   const push = (b: Buffer) => chunks.push(b);
 
-  push(escposInit());
-  push(escposAlign(1));
+  // --- Printer initialization ---
+  push(escposInit());              // ESC @  — reset printer
+  push(escposLineSpacingDefault()); // ESC 2  — set line spacing to 24 dots
+  push(escposCharSize(0, 0));      // GS ! 0 — normal character size (Font A, 12x24)
+  push(escposAlign(1));            // ESC a 1 — center align
+
+  // --- Header ---
   push(escposBold(true));
-  push(escposText('QUSAR VENTURES'));
-  push(escposNewline());
+  pushWrapped(chunks, 'QUSAR VENTURES', width);
   if (payload.reprint) {
-    push(escposText('** REPRINT **'));
-    push(escposNewline());
+    push(escposBold(false));
+    pushWrapped(chunks, '** REPRINT **', width);
+    push(escposBold(true));
   }
-  push(escposText(payload.shopName || 'Shop'));
-  push(escposNewline());
+  pushWrapped(chunks, payload.shopName || 'Shop', width);
   push(escposBold(false));
-  if (payload.shopAddress) { push(escposText(payload.shopAddress)); push(escposNewline()); }
-  if (payload.shopPhone) { push(escposText('Tel: ' + payload.shopPhone)); push(escposNewline()); }
-  if (payload.receiptHeader) { push(escposText(payload.receiptHeader)); push(escposNewline()); }
+  if (payload.shopAddress) pushWrapped(chunks, payload.shopAddress, width);
+  if (payload.shopPhone) pushWrapped(chunks, 'Tel: ' + payload.shopPhone, width);
+  if (payload.receiptHeader) pushWrapped(chunks, payload.receiptHeader, width);
   push(escposText(line('-')));
   push(escposNewline());
 
-  push(escposAlign(0));
-  push(escposText('Receipt #: ' + payload.receiptNumber));
-  push(escposNewline());
-  push(escposText('Ref: ' + payload.clientTxRef));
-  push(escposNewline());
-  push(escposText('Date: ' + new Date(payload.date).toLocaleString()));
-  push(escposNewline());
-  push(escposText('Cashier: ' + payload.cashierName));
-  push(escposNewline());
+  // --- Receipt info ---
+  push(escposAlign(0));            // ESC a 0 — left align
+  pushWrapped(chunks, 'Receipt #: ' + payload.receiptNumber, width);
+  pushWrapped(chunks, 'Ref: ' + payload.clientTxRef, width);
+  pushWrapped(chunks, 'Date: ' + new Date(payload.date).toLocaleString(), width);
+  pushWrapped(chunks, 'Cashier: ' + payload.cashierName, width);
   push(escposText(line('-')));
   push(escposNewline());
 
+  // --- Items ---
   for (const item of payload.items || []) {
-    push(escposText(item.product_name));
-    push(escposNewline());
+    pushWrapped(chunks, item.product_name, width);
     const qty = String(item.quantity);
     const price = Number(item.unit_price).toFixed(2);
     const total = Number(item.line_total).toFixed(2);
+    // Right-align the qty x price = total line
     const detail = `  ${qty} x ${price} = ${total}`;
-    push(escposText(detail));
+    const padded = detail.padStart(width);
+    push(escposText(padded));
     push(escposNewline());
   }
   push(escposText(line('-')));
   push(escposNewline());
 
-  push(escposAlign(2));
-  push(escposText('Subtotal: ' + Number(payload.subtotal).toFixed(2)));
-  push(escposNewline());
+  // --- Totals (right-aligned) ---
+  push(escposAlign(2));            // ESC a 2 — right align
+  pushWrapped(chunks, 'Subtotal: ' + Number(payload.subtotal).toFixed(2), width);
   if (Number(payload.discount) > 0) {
-    push(escposText('Discount: -' + Number(payload.discount).toFixed(2)));
-    push(escposNewline());
+    pushWrapped(chunks, 'Discount: -' + Number(payload.discount).toFixed(2), width);
   }
   push(escposBold(true));
-  push(escposText('TOTAL: ' + Number(payload.total).toFixed(2)));
-  push(escposNewline());
+  pushWrapped(chunks, 'TOTAL: ' + Number(payload.total).toFixed(2), width);
   push(escposBold(false));
 
+  // --- Payments ---
   push(escposAlign(0));
   for (const p of payload.payments || []) {
-    push(escposText(String(p.method).toUpperCase() + (p.network ? ' (' + p.network + ')' : '') + ': ' + Number(p.amount).toFixed(2)));
+    const label = String(p.method).toUpperCase() + (p.network ? ' (' + p.network + ')' : '');
+    const amount = Number(p.amount).toFixed(2);
+    // Put label left, amount right on same line
+    const gap = width - label.length - amount.length;
+    const pad = gap > 1 ? ' '.repeat(gap) : ' ';
+    push(escposText(label + pad + amount));
     push(escposNewline());
   }
   if (Number(payload.changeGiven) > 0) {
-    push(escposText('Change Given: ' + Number(payload.changeGiven).toFixed(2)));
+    const label = 'Change Given';
+    const amount = Number(payload.changeGiven).toFixed(2);
+    const gap = width - label.length - amount.length;
+    const pad = gap > 1 ? ' '.repeat(gap) : ' ';
+    push(escposText(label + pad + amount));
     push(escposNewline());
   }
   push(escposText(line('-')));
   push(escposNewline());
 
+  // --- Footer ---
   push(escposAlign(1));
-  if (payload.receiptFooter) { push(escposText(payload.receiptFooter)); push(escposNewline()); }
-  push(escposText('THANK YOU FOR SHOPPING WITH QUSAR VENTURES'));
-  push(escposNewline());
+  if (payload.receiptFooter) pushWrapped(chunks, payload.receiptFooter, width);
+  pushWrapped(chunks, 'THANK YOU FOR SHOPPING', width);
+  pushWrapped(chunks, 'WITH QUSAR VENTURES', width);
   push(escposNewline());
   push(escposCut());
 
