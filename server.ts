@@ -67,7 +67,7 @@ function checkIpRateLimit(ip: string, limit = 20, windowMs = 15 * 60 * 1000): bo
 async function dispatchSasuSyncSms(
   admin: SupabaseClient,
   params: {
-    eventType: 'shift_open' | 'shift_close' | 'expense_submitted' | 'scheduled_report' | 'manual_test';
+    eventType: 'shift_open' | 'shift_close' | 'expense_submitted' | 'scheduled_report' | 'manual_test' | 'cashier_code';
     recipientPhone: string;
     messageBody: string;
     relatedEntityType?: string;
@@ -499,6 +499,16 @@ function createApp() {
       details: { full_name: created.full_name, phone: created.phone },
     });
 
+    // Send access code to cashier via SMS (fire-and-forget, non-blocking)
+    const smsMessage = `Hi ${created.full_name}, your QusarShop POS access code is: ${pin}. Use this code to log in to the cashier terminal. Keep it safe — do not share it with anyone.`;
+    dispatchSasuSyncSms(admin, {
+      eventType: 'cashier_code',
+      recipientPhone: created.phone,
+      messageBody: smsMessage,
+      relatedEntityType: 'cashiers',
+      relatedEntityId: created.id,
+    }).catch(() => { /* SMS failure should not block cashier creation */ });
+
     // Return generated 6-digit code ONCE so owner can share it with the cashier
     return res.status(201).json({ cashier: created, generatedAccessCode: pin });
   });
@@ -522,6 +532,13 @@ function createApp() {
         }
       }
       if (!pin) return res.status(500).json({ error: 'Unable to allocate unique 6-digit code.' });
+
+      // Fetch cashier details for SMS
+      const { data: cashierRow } = await admin
+        .from('cashiers')
+        .select('id, full_name, phone')
+        .eq('id', id)
+        .maybeSingle();
 
       const { salt, hash } = hashPin(pin);
       const { error } = await admin
@@ -549,6 +566,18 @@ function createApp() {
         entity_type: 'cashiers',
         entity_id: id,
       });
+
+      // Send new access code to cashier via SMS (fire-and-forget, non-blocking)
+      if (cashierRow?.phone) {
+        const smsMessage = `Hi ${cashierRow.full_name}, your QusarShop POS access code has been reset. Your new code is: ${pin}. Use this code to log in to the cashier terminal. Keep it safe — do not share it with anyone.`;
+        dispatchSasuSyncSms(admin, {
+          eventType: 'cashier_code',
+          recipientPhone: cashierRow.phone,
+          messageBody: smsMessage,
+          relatedEntityType: 'cashiers',
+          relatedEntityId: id,
+        }).catch(() => { /* SMS failure should not block code reset */ });
+      }
 
       return res.json({ ok: true, generatedAccessCode: pin });
     }
