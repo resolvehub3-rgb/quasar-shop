@@ -130,80 +130,134 @@ function escposDrawerKick() {
   // ESC p 0 25 250 (pin 2)
   return Buffer.from([0x1b, 0x70, 0x00, 0x19, 0xfa]);
 }
+function escposCharSize(w, h) {
+  return Buffer.from([0x1d, 0x21, (Math.min(7, Math.max(0, w)) << 4) | (Math.min(7, Math.max(0, h)) & 0x0f)]);
+}
+function escposLineSpacingDefault() {
+  return Buffer.from([0x1b, 0x32]);
+}
+
+function wrapText(text, maxWidth) {
+  if (!text) return [''];
+  const words = String(text).split(/\s+/);
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    if (current.length === 0) {
+      if (word.length <= maxWidth) {
+        current = word;
+      } else {
+        for (let i = 0; i < word.length; i += maxWidth) lines.push(word.slice(i, i + maxWidth));
+        current = lines.pop() || '';
+      }
+    } else if (current.length + 1 + word.length <= maxWidth) {
+      current += ' ' + word;
+    } else {
+      lines.push(current);
+      if (word.length <= maxWidth) {
+        current = word;
+      } else {
+        for (let i = 0; i < word.length; i += maxWidth) lines.push(word.slice(i, i + maxWidth));
+        current = lines.pop() || '';
+      }
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [''];
+}
+
+function pushWrapped(chunks, text, maxWidth) {
+  for (const l of wrapText(text, maxWidth)) {
+    chunks.push(escposText(l));
+    chunks.push(escposNewline());
+  }
+}
 
 function buildReceipt(payload) {
-  const width = payload.paperWidth === '58mm' ? 32 : 48;
+  const is58 = payload.paperWidth === '58mm';
+  const width = is58 ? 32 : 48;
   const line = (ch) => ch.repeat(width);
   const chunks = [];
   const push = (b) => chunks.push(b);
 
+  // Initialize: reset printer, set line spacing, set normal character size
   push(escposInit());
+  push(escposLineSpacingDefault());
+  push(escposCharSize(0, 0));
   push(escposAlign(1));
+
+  // Header (centered)
   push(escposBold(true));
-  push(escposText('QUSAR VENTURES'));
-  push(escposNewline());
-  push(escposText(payload.shopName || 'Shop'));
-  push(escposNewline());
+  pushWrapped(chunks, 'QUSAR VENTURES', width);
+  if (payload.reprint) {
+    push(escposBold(false));
+    pushWrapped(chunks, '** REPRINT **', width);
+    push(escposBold(true));
+  }
+  pushWrapped(chunks, payload.shopName || 'Shop', width);
   push(escposBold(false));
-  if (payload.shopAddress) { push(escposText(payload.shopAddress)); push(escposNewline()); }
-  if (payload.shopPhone) { push(escposText('Tel: ' + payload.shopPhone)); push(escposNewline()); }
-  if (payload.receiptHeader) { push(escposText(payload.receiptHeader)); push(escposNewline()); }
+  if (payload.shopAddress) pushWrapped(chunks, payload.shopAddress, width);
+  if (payload.shopPhone) pushWrapped(chunks, 'Tel: ' + payload.shopPhone, width);
+  if (payload.receiptHeader) pushWrapped(chunks, payload.receiptHeader, width);
   push(escposText(line('-')));
   push(escposNewline());
 
+  // Receipt info (left-aligned)
   push(escposAlign(0));
-  push(escposText('Receipt #: ' + payload.receiptNumber));
-  push(escposNewline());
-  push(escposText('Ref: ' + payload.clientTxRef));
-  push(escposNewline());
-  push(escposText('Date: ' + new Date(payload.date).toLocaleString()));
-  push(escposNewline());
-  push(escposText('Cashier: ' + payload.cashierName));
-  push(escposNewline());
+  pushWrapped(chunks, 'Receipt #: ' + payload.receiptNumber, width);
+  pushWrapped(chunks, 'Ref: ' + payload.clientTxRef, width);
+  pushWrapped(chunks, 'Date: ' + new Date(payload.date).toLocaleString(), width);
+  pushWrapped(chunks, 'Cashier: ' + payload.cashierName, width);
   push(escposText(line('-')));
   push(escposNewline());
 
+  // Items
   for (const item of payload.items || []) {
-    push(escposText(item.product_name));
-    push(escposNewline());
+    pushWrapped(chunks, item.product_name, width);
     const qty = String(item.quantity);
     const price = Number(item.unit_price).toFixed(2);
     const total = Number(item.line_total).toFixed(2);
-    const detail = `  ${qty} x ${price} = ${total}`;
-    push(escposText(detail));
+    const detail = '  ' + qty + ' x ' + price + ' = ' + total;
+    push(escposText(detail.padStart(width)));
     push(escposNewline());
   }
   push(escposText(line('-')));
   push(escposNewline());
 
+  // Totals (right-aligned)
   push(escposAlign(2));
-  push(escposText('Subtotal: ' + Number(payload.subtotal).toFixed(2)));
-  push(escposNewline());
+  pushWrapped(chunks, 'Subtotal: ' + Number(payload.subtotal).toFixed(2), width);
   if (Number(payload.discount) > 0) {
-    push(escposText('Discount: -' + Number(payload.discount).toFixed(2)));
-    push(escposNewline());
+    pushWrapped(chunks, 'Discount: -' + Number(payload.discount).toFixed(2), width);
   }
   push(escposBold(true));
-  push(escposText('TOTAL: ' + Number(payload.total).toFixed(2)));
-  push(escposNewline());
+  pushWrapped(chunks, 'TOTAL: ' + Number(payload.total).toFixed(2), width);
   push(escposBold(false));
 
+  // Payments (label left, amount right)
   push(escposAlign(0));
   for (const p of payload.payments || []) {
-    push(escposText(String(p.method).toUpperCase() + (p.network ? ' (' + p.network + ')' : '') + ': ' + Number(p.amount).toFixed(2)));
+    const label = String(p.method).toUpperCase() + (p.network ? ' (' + p.network + ')' : '');
+    const amount = Number(p.amount).toFixed(2);
+    const gap = width - label.length - amount.length;
+    push(escposText(label + (gap > 1 ? ' '.repeat(gap) : ' ') + amount));
     push(escposNewline());
   }
   if (Number(payload.changeGiven) > 0) {
-    push(escposText('Change Given: ' + Number(payload.changeGiven).toFixed(2)));
+    const label = 'Change Given';
+    const amount = Number(payload.changeGiven).toFixed(2);
+    const gap = width - label.length - amount.length;
+    push(escposText(label + (gap > 1 ? ' '.repeat(gap) : ' ') + amount));
     push(escposNewline());
   }
   push(escposText(line('-')));
   push(escposNewline());
 
+  // Footer (centered)
   push(escposAlign(1));
-  if (payload.receiptFooter) { push(escposText(payload.receiptFooter)); push(escposNewline()); }
-  push(escposText('Thank you!'));
-  push(escposNewline());
+  if (payload.receiptFooter) pushWrapped(chunks, payload.receiptFooter, width);
+  pushWrapped(chunks, 'THANK YOU FOR SHOPPING', width);
+  pushWrapped(chunks, 'WITH QUSAR VENTURES', width);
   push(escposNewline());
   push(escposCut());
 
