@@ -9,6 +9,21 @@ const { execFile } = require('child_process');
 
 const BRIDGE_DIR = __dirname;
 const CONFIG_PATH = path.join(BRIDGE_DIR, 'bridge.config.json');
+const LOGO_PATH = path.join(BRIDGE_DIR, 'logo.bin');
+const LOGO_META_PATH = path.join(BRIDGE_DIR, 'logo.bin.meta.json');
+
+// Load pre-converted logo bitmap (ESC/POS raster format)
+let logoBuffer = null;
+let logoMeta = null;
+try {
+  if (fs.existsSync(LOGO_PATH) && fs.existsSync(LOGO_META_PATH)) {
+    logoBuffer = fs.readFileSync(LOGO_PATH);
+    logoMeta = JSON.parse(fs.readFileSync(LOGO_META_PATH, 'utf8'));
+    console.log(`Logo loaded: ${logoMeta.width}x${logoMeta.height} dots (${logoBuffer.length} bytes)`);
+  }
+} catch (e) {
+  console.warn('Could not load logo:', e.message);
+}
 
 function loadConfig() {
   let cfg = {};
@@ -185,6 +200,12 @@ function buildReceipt(payload) {
   push(escposLineSpacingDefault());
   push(escposCharSize(0, 0));
   push(escposAlign(1));
+
+  // Logo (centered)
+  if (logoBuffer && logoMeta) {
+    push(logoBuffer);
+    push(escposNewline());
+  }
 
   // Header (centered)
   push(escposBold(true));
